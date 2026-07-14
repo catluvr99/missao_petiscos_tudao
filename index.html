@@ -32,6 +32,10 @@ select, input{width:100%;padding:11px;border:1.5px solid var(--bd);border-radius
 #status-info { font-size: 13px; color: #b3261e; margin-top: 10px; font-weight: bold; text-align: center; }
 
 #ia-loading { background: #fff3cd; color: #856404; padding: 10px; border-radius: 6px; margin-bottom: 15px; font-size: 13px; font-weight: bold; text-align: center; }
+
+#resultado-analise { margin-top:15px; font-size: 13px; background: var(--gl); padding: 10px; border-radius: 6px; color: var(--g); border: 1px solid var(--gm); }
+.res-item { display: flex; justify-content: space-between; border-bottom: 1px solid #c3e6cb; padding: 5px 0; }
+.res-item:last-child { border-bottom: none; }
 </style>
 </head>
 <body>
@@ -61,30 +65,33 @@ select, input{width:100%;padding:11px;border:1.5px solid var(--bd);border-radius
 
   <div id="step2" class="card oculto">
     <div class="card-step">Passo 2 de 2</div><h2>Captura In-loco</h2>
-    
-    <label class="lbl">Tem Ponto Extra "Tudão" na loja?</label>
-    <select id="sel-tudao" onchange="tratarSelecaoTudao()">
-      <option value="">— Selecione —</option>
-      <option value="Sim">Sim</option>
-      <option value="Não">Não</option>
-    </select>
 
-    <div id="area-foto" class="oculto">
+    <div id="area-foto">
       <label class="lbl" style="margin-bottom: -5px;">Evidências (3 Fotos necessárias)</label>
-      <p style="font-size: 12px; color: #5F5E5A; margin-bottom: 10px;">A IA irá analisar a frente e as laterais do ponto extra.</p>
+      <p style="font-size: 12px; color: #5F5E5A; margin-bottom: 10px;">A IA irá procurar pelo Tudão (Frente, Cão e Gato), Biscrok e Dreamies.</p>
       
       <div class="camera-container" id="camera-box">
         <video id="video-camera" autoplay playsinline></video>
       </div>
       
-      <button class="btn btn-capturar" id="btn-tirar-foto" onclick="capturarFoto()">📷 Capturar Foto (1/3) - Frente</button>
+      <button class="btn btn-capturar" id="btn-tirar-foto" onclick="capturarFoto()">📷 Capturar Foto (1/3) - FRENTE</button>
       
       <!-- Galeria das 3 fotos capturadas -->
       <div id="galeria-fotos" style="display: flex; gap: 8px; margin-top: 15px; overflow-x: auto; justify-content: center;"></div>
       
       <p id="status-info">Aguardando permissão de câmera e GPS...</p>
+
+      <!-- Div para mostrar o que a IA achou no final -->
+      <div id="resultado-analise" class="oculto">
+          <strong>Resultados da Auditoria (IA):</strong>
+          <div class="res-item"><span>Frente (Tudão):</span> <span id="res-frente">Não</span></div>
+          <div class="res-item"><span>Lateral Cão:</span> <span id="res-cao">Não</span></div>
+          <div class="res-item"><span>Lateral Gato:</span> <span id="res-gato">Não</span></div>
+          <div class="res-item"><span>Dreamies:</span> <span id="res-dreamies">Não</span></div>
+          <div class="res-item"><span>Biscrok:</span> <span id="res-biscrok">Não</span></div>
+      </div>
       
-      <button class="btn btn-p oculto" id="btn-refazer" style="background:#5F5E5A;" onclick="refazerFotos()">🔄 Refazer todas as fotos</button>
+      <button class="btn btn-p oculto" id="btn-refazer" style="background:#5F5E5A; margin-top: 15px;" onclick="refazerFotos()">🔄 Refazer todas as fotos</button>
     </div>
 
     <button class="btn btn-p" id="btn-enviar" onclick="enviarDados()" disabled style="margin-top:20px;">Enviar Auditoria</button>
@@ -101,12 +108,29 @@ let latFinal = "", lngFinal = "", endFinal = "";
 let timestampAtual = "";
 let fotoBase64 = ""; 
 let arrayFotosCanvas = [];
-let scoreMaximoGeral = 0;
 
-const CLASSES = ["outro_display", "tudao"];
-const NOME_CLASSE_TUDAO = "tudao";
-let indiceClasseTudao = CLASSES.indexOf(NOME_CLASSE_TUDAO);
-if (indiceClasseTudao === -1) indiceClasseTudao = 0; 
+// NOVAS CLASSES - Exatamente como no modelo do YOLO
+const CLASSES = ["biscrok", "dreamies", "outro_display", "tudao_cao", "tudao_frente", "tudao_gato"];
+const NUM_CLASSES = CLASSES.length;
+
+// Objeto para guardar o que a IA encontrar ao longo das 3 fotos
+let itensEncontrados = {
+    tudao_frente: false,
+    tudao_cao: false,
+    tudao_gato: false,
+    dreamies: false,
+    biscrok: false
+};
+
+// Cores para diferenciar as caixas na tela
+const CORES = {
+    "tudao_frente": "#00c853",
+    "tudao_cao": "#2962ff",
+    "tudao_gato": "#ff6d00",
+    "dreamies": "#d50000",
+    "biscrok": "#ffd600",
+    "outro_display": "#9e9e9e"
+};
 
 async function carregarModeloIA() {
   try {
@@ -118,17 +142,17 @@ async function carregarModeloIA() {
     
     document.getElementById('ia-loading').innerText = "🔥 Aquecendo motores da IA... (Aguarde)";
 
-    // TRUQUE DO AQUECIMENTO: Roda uma imagem em branco silenciosamente para evitar que a 1ª foto do promotor trave o navegador
+    // Aquecimento invisível para evitar travamento inicial
     try {
         tf.tidy(() => {
             const dummy = tf.zeros([1, 640, 640, 3]);
             modelYOLO.predict(dummy);
         });
-    } catch(e) { console.warn("Erro leve no warmup", e); }
+    } catch(e) { console.warn("Warmup error (esperado as vezes)", e); }
     
     document.getElementById('ia-loading').style.backgroundColor = "#d4edda";
     document.getElementById('ia-loading').style.color = "#155724";
-    document.getElementById('ia-loading').innerText = "✅ Inteligência Artificial Ativa e Pronta para uso instantâneo!";
+    document.getElementById('ia-loading').innerText = "✅ Inteligência Artificial Ativa (6 Classes)!";
   } catch (error) {
     console.error("Erro ao carregar o modelo:", error);
     document.getElementById('ia-loading').style.backgroundColor = "#f8d7da";
@@ -186,18 +210,7 @@ function irParaPasso2() {
   document.getElementById('step1').classList.add('oculto');
   document.getElementById('step2').classList.remove('oculto');
   obterLocalizacao();
-}
-
-function tratarSelecaoTudao() {
-  const valor = document.getElementById('sel-tudao').value;
-  const areaFoto = document.getElementById('area-foto');
-  if (valor === "Sim" || valor === "Não") {
-    areaFoto.classList.remove('oculto');
-    refazerFotos(); 
-  } else {
-    areaFoto.classList.add('oculto');
-    pararCamera();
-  }
+  refazerFotos(); // Já abre a câmera no passo 2
 }
 
 function obterLocalizacao() {
@@ -258,7 +271,7 @@ function aplicarLetterbox(canvasOrigem, tamanho = 640) {
 
 async function capturarFoto() {
   const btnTirarFoto = document.getElementById('btn-tirar-foto');
-  btnTirarFoto.disabled = true; // Impede que o usuário clique duas vezes freneticamente
+  btnTirarFoto.disabled = true; 
   
   const video = document.getElementById('video-camera');
   const canvas = document.createElement('canvas');
@@ -269,6 +282,7 @@ async function capturarFoto() {
   ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
   timestampAtual = new Date().toLocaleString("pt-BR");
   
+  // Marca d'água GPS
   ctx.fillStyle = "rgba(0, 0, 0, 0.6)"; 
   ctx.fillRect(0, canvas.height - 90, canvas.width, 90);
   ctx.fillStyle = "#ffffff";
@@ -286,73 +300,103 @@ async function capturarFoto() {
   document.getElementById('status-info').innerText = "🤖 Analisando imagem... (Aguarde um instante)";
   document.getElementById('status-info').style.color = "#1E1D1A";
 
-  // O setTimeout força o navegador a atualizar a mensagem na tela ANTES de congelar o processador com a IA
+  // O setTimeout libera a UI antes de travar com processamento pesado
   setTimeout(() => {
       
     if (modelYOLO) {
-      // ESCUDO ANTI-TRAVAMENTO: Se a IA travar por falta de memória do celular, o código ignora e avança.
       try {
         const { canvas: canvasLB, escala, padX, padY } = aplicarLetterbox(canvas, 640);
         
-        const resultado = tf.tidy(() => {
+        const deteccoes = tf.tidy(() => {
           const tensor = tf.browser.fromPixels(canvasLB).toFloat().div(tf.scalar(255.0)).expandDims(0);
           let saida = modelYOLO.predict(tensor);
           
           if (Array.isArray(saida)) saida = saida[0];
           else if (saida && !saida.shape) saida = Object.values(saida)[0];
 
-          const shape = saida.shape; 
-          let numAtributos, numCaixas, transposto;
-          
-          if (shape[1] <= shape[2]) { numAtributos = shape[1]; numCaixas = shape[2]; transposto = false; } 
-          else { numAtributos = shape[2]; numCaixas = shape[1]; transposto = true; }
-
+          const shape = saida.shape; // [1, 10, caixas] ou [1, caixas, 10]
           const dados = saida.dataSync();
-          let melhorScore = 0, melhorCaixa = null;
+          
+          let numAtributos = shape[1]; 
+          let numCaixas = shape[2];
+          let transposto = false;
+          
+          if (shape[1] > shape[2]) { 
+            numAtributos = shape[2]; 
+            numCaixas = shape[1]; 
+            transposto = true; 
+          }
 
+          let boxesEncontrados = [];
+
+          // Percorre as caixas para achar a classe com maior confiança em cada uma
           for (let i = 0; i < numCaixas; i++) {
-            const score = !transposto ? dados[(4 + indiceClasseTudao) * numCaixas + i] : dados[i * numAtributos + 4 + indiceClasseTudao];
-            if (score > melhorScore) {
-              melhorScore = score;
-              let cx, cy, bw, bh;
-              if (!transposto) {
-                cx = dados[0 * numCaixas + i]; cy = dados[1 * numCaixas + i]; bw = dados[2 * numCaixas + i]; bh = dados[3 * numCaixas + i];
-              } else {
-                cx = dados[i * numAtributos + 0]; cy = dados[i * numAtributos + 1]; bw = dados[i * numAtributos + 2]; bh = dados[i * numAtributos + 3];
+            let melhorScoreClass = 0;
+            let idMelhorClasse = -1;
+
+            // Percorre as 6 classes
+            for (let c = 0; c < NUM_CLASSES; c++) {
+              let score = !transposto 
+                ? dados[(4 + c) * numCaixas + i] 
+                : dados[i * numAtributos + 4 + c];
+                
+              if (score > melhorScoreClass) {
+                melhorScoreClass = score;
+                idMelhorClasse = c;
               }
-              melhorCaixa = { cx, cy, bw, bh };
+            }
+
+            // Confiança maior que 50%
+            if (melhorScoreClass > 0.50) {
+                let cx, cy, bw, bh;
+                if (!transposto) {
+                  cx = dados[0 * numCaixas + i]; cy = dados[1 * numCaixas + i]; 
+                  bw = dados[2 * numCaixas + i]; bh = dados[3 * numCaixas + i];
+                } else {
+                  cx = dados[i * numAtributos + 0]; cy = dados[i * numAtributos + 1]; 
+                  bw = dados[i * numAtributos + 2]; bh = dados[i * numAtributos + 3];
+                }
+                boxesEncontrados.push({ classId: idMelhorClasse, score: melhorScoreClass, cx, cy, bw, bh });
             }
           }
-          return { score: melhorScore, caixa: melhorCaixa };
-        });
+          return boxesEncontrados;
+        }); // Fim do tf.tidy (libera memória da GPU)
 
-        if (resultado.score > scoreMaximoGeral) { scoreMaximoGeral = resultado.score; }
+        // Processar e desenhar as detecções na foto
+        deteccoes.forEach(det => {
+          const nomeClasse = CLASSES[det.classId];
+          
+          // Registra que achou na auditoria global (se não for 'outro_display')
+          if (nomeClasse !== "outro_display" && itensEncontrados[nomeClasse] !== undefined) {
+              itensEncontrados[nomeClasse] = true;
+          }
 
-        if (resultado.score > 0.50 && resultado.caixa) {
-          const { cx, cy, bw, bh } = resultado.caixa;
-          const origX = (cx - padX) / escala; const origY = (cy - padY) / escala;
-          const origW = bw / escala; const origH = bh / escala;
+          // Desenhar a caixa
+          const origX = (det.cx - padX) / escala; const origY = (det.cy - padY) / escala;
+          const origW = det.bw / escala; const origH = det.bh / escala;
           const xmin = origX - origW / 2, ymin = origY - origH / 2;
+          const cor = CORES[nomeClasse] || "#000";
 
-          ctxPrev.strokeStyle = "#00c853";
+          ctxPrev.strokeStyle = cor;
           ctxPrev.lineWidth = Math.max(3, canvas.width * 0.006);
           ctxPrev.strokeRect(xmin, ymin, origW, origH);
-          const label = `Tudao: ${Math.round(resultado.score * 100)}%`;
+          
+          const label = `${nomeClasse}: ${Math.round(det.score * 100)}%`;
           ctxPrev.font = `${Math.max(18, canvas.width * 0.03)}px sans-serif`;
           const larguraTexto = ctxPrev.measureText(label).width;
-          ctxPrev.fillStyle = "#00c853";
+          ctxPrev.fillStyle = cor;
           ctxPrev.fillRect(xmin, Math.max(0, ymin - 30), larguraTexto + 12, 30);
-          ctxPrev.fillStyle = "#000";
+          ctxPrev.fillStyle = "#fff"; // texto branco sobre caixa colorida
           ctxPrev.fillText(label, xmin + 6, Math.max(20, ymin - 8));
-        }
+        });
+
       } catch(err) {
-        console.error("A IA falhou em analisar a imagem, mas a foto será guardada:", err);
+        console.error("A IA falhou em analisar a imagem, formato do tensor incompatível?", err);
       }
     }
 
-    // Salva a foto (com ou sem marcação verde)
+    // Adiciona a foto na galeria
     arrayFotosCanvas.push(canvasPreview);
-
     const imgMiniatura = document.createElement('img');
     imgMiniatura.src = canvasPreview.toDataURL('image/jpeg', 0.5);
     imgMiniatura.style.width = "30%";
@@ -361,21 +405,23 @@ async function capturarFoto() {
     imgMiniatura.style.border = "2px solid #DDDBD4";
     document.getElementById('galeria-fotos').appendChild(imgMiniatura);
 
+    // Gestão das Etapas das Fotos
     const numFotos = arrayFotosCanvas.length;
-    btnTirarFoto.disabled = false; // Libera o botão novamente
+    btnTirarFoto.disabled = false; 
     
     if (numFotos === 1) {
-      btnTirarFoto.innerText = "📷 Capturar Foto (2/3) - Lado Esquerdo";
-      document.getElementById('status-info').innerText = "Vá para a lateral ESQUERDA e tire a próxima foto.";
+      btnTirarFoto.innerText = "📷 Capturar Foto (2/3) - LATERAL CÃO";
+      document.getElementById('status-info').innerText = "Vá para a lateral CÃO e tire a próxima foto.";
     } else if (numFotos === 2) {
-      btnTirarFoto.innerText = "📷 Capturar Foto (3/3) - Lado Direito";
-      document.getElementById('status-info').innerText = "Vá para a lateral DIREITA e tire a última foto.";
+      btnTirarFoto.innerText = "📷 Capturar Foto (3/3) - LATERAL GATO";
+      document.getElementById('status-info').innerText = "Vá para a lateral GATO e tire a última foto.";
     } else if (numFotos === 3) {
       document.getElementById('camera-box').style.display = 'none';
       btnTirarFoto.classList.add('oculto');
       document.getElementById('btn-refazer').classList.remove('oculto');
       pararCamera();
 
+      // Monta a colagem (tripla)
       const masterCanvas = document.createElement('canvas');
       masterCanvas.width = arrayFotosCanvas[0].width;
       masterCanvas.height = arrayFotosCanvas[0].height * 3; 
@@ -387,34 +433,32 @@ async function capturarFoto() {
       
       fotoBase64 = masterCanvas.toDataURL('image/jpeg', 0.7);
       document.getElementById('btn-enviar').disabled = false;
+      document.getElementById('status-info').innerText = "✅ Avaliação concluída! Revise e envie.";
+      document.getElementById('status-info').style.color = "#155724";
 
-      if (modelYOLO && scoreMaximoGeral > 0) {
-          if (scoreMaximoGeral > 0.50) {
-              document.getElementById('sel-tudao').value = "Sim";
-              document.getElementById('status-info').innerText = `✨ IA: Ponto 'Tudão' confirmado! (Confiança máx: ${Math.round(scoreMaximoGeral*100)}%) ✅`;
-              document.getElementById('status-info').style.color = "#155724";
-          } else {
-              document.getElementById('sel-tudao').value = "Não";
-              document.getElementById('status-info').innerText = `🔍 IA: 'Tudão' NÃO detectado nas 3 fotos. (Confiança máx: ${Math.round(scoreMaximoGeral*100)}%)`;
-              document.getElementById('status-info').style.color = "#721c24";
-          }
-      } else {
-          document.getElementById('status-info').innerText = "📸 Fotos agrupadas (IA não analisou). Preencha 'Tem Ponto Extra' manualmente.";
-      }
+      // Mostra o resultado da IA na tela
+      document.getElementById('resultado-analise').classList.remove('oculto');
+      document.getElementById('res-frente').innerText = itensEncontrados.tudao_frente ? "SIM ✅" : "Não";
+      document.getElementById('res-cao').innerText = itensEncontrados.tudao_cao ? "SIM ✅" : "Não";
+      document.getElementById('res-gato').innerText = itensEncontrados.tudao_gato ? "SIM ✅" : "Não";
+      document.getElementById('res-dreamies').innerText = itensEncontrados.dreamies ? "SIM ✅" : "Não";
+      document.getElementById('res-biscrok').innerText = itensEncontrados.biscrok ? "SIM ✅" : "Não";
     }
   }, 100); 
 }
 
 function refazerFotos() {
   arrayFotosCanvas = [];
-  scoreMaximoGeral = 0;
+  // Reseta as flags
+  itensEncontrados = { tudao_frente: false, tudao_cao: false, tudao_gato: false, dreamies: false, biscrok: false };
   fotoBase64 = "";
   
+  document.getElementById('resultado-analise').classList.add('oculto');
   document.getElementById('galeria-fotos').innerHTML = ''; 
   document.getElementById('btn-refazer').classList.add('oculto');
   document.getElementById('camera-box').style.display = 'block';
   document.getElementById('btn-tirar-foto').classList.remove('oculto');
-  document.getElementById('btn-tirar-foto').innerText = "📷 Capturar Foto (1/3) - Frente";
+  document.getElementById('btn-tirar-foto').innerText = "📷 Capturar Foto (1/3) - FRENTE";
   document.getElementById('btn-enviar').disabled = true;
   document.getElementById('status-info').innerText = "Aguardando captura da 1ª foto...";
   document.getElementById('status-info').style.color = "#b3261e";
@@ -431,12 +475,17 @@ function enviarDados() {
   const cnpjLoja = lojaCompleta.split("|")[0];
   const nomeLoja = lojaCompleta.split("|")[1];
 
+  // PAYLOAD ATUALIZADO (enviando o status de cada item encontrado)
   const payload = {
     supervisor: document.getElementById('sel-sup').value,
     promotor: document.getElementById('sel-prom').value,
     cnpj: cnpjLoja,
     loja: nomeLoja,
-    temTudao: document.getElementById('sel-tudao').value,
+    achouFrente: itensEncontrados.tudao_frente ? "Sim" : "Não",
+    achouCao: itensEncontrados.tudao_cao ? "Sim" : "Não",
+    achouGato: itensEncontrados.tudao_gato ? "Sim" : "Não",
+    achouDreamies: itensEncontrados.dreamies ? "Sim" : "Não",
+    achouBiscrok: itensEncontrados.biscrok ? "Sim" : "Não",
     lat: latFinal,
     lng: lngFinal,
     endereco: endFinal,

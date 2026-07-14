@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>Auditoria Tudão — Ponto Extra</title>
+<title>Auditoria Tudão — Ponto Extra (Modo Detetive)</title>
 
 <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.19.0/dist/tf.min.js"></script>
 
@@ -64,11 +64,11 @@ select, input{width:100%;padding:11px;border:1.5px solid var(--bd);border-radius
   </div>
 
   <div id="step2" class="card oculto">
-    <div class="card-step">Passo 2 de 2</div><h2>Captura In-loco</h2>
+    <div class="card-step">Passo 2 de 2</div><h2>Captura In-loco (Modo Detetive)</h2>
 
     <div id="area-foto">
       <label class="lbl" style="margin-bottom: -5px;">Evidências (3 Fotos necessárias)</label>
-      <p style="font-size: 12px; color: #5F5E5A; margin-bottom: 10px;">A IA irá procurar pelo Tudão (Frente, Cão e Gato), Biscrok e Dreamies.</p>
+      <p style="font-size: 12px; color: #5F5E5A; margin-bottom: 10px;">A IA irá analisar as entranhas do seu modelo para descobrir o problema.</p>
       
       <div class="camera-container" id="camera-box">
         <video id="video-camera" autoplay playsinline></video>
@@ -109,11 +109,10 @@ let timestampAtual = "";
 let fotoBase64 = ""; 
 let arrayFotosCanvas = [];
 
-// NOVAS CLASSES - Exatamente como no modelo do YOLO
+// NOVAS CLASSES
 const CLASSES = ["biscrok", "dreamies", "outro_display", "tudao_cao", "tudao_frente", "tudao_gato"];
 const NUM_CLASSES = CLASSES.length;
 
-// Objeto para guardar o que a IA encontrar ao longo das 3 fotos
 let itensEncontrados = {
     tudao_frente: false,
     tudao_cao: false,
@@ -122,7 +121,6 @@ let itensEncontrados = {
     biscrok: false
 };
 
-// Cores para diferenciar as caixas na tela
 const CORES = {
     "tudao_frente": "#00c853",
     "tudao_cao": "#2962ff",
@@ -142,13 +140,12 @@ async function carregarModeloIA() {
     
     document.getElementById('ia-loading').innerText = "🔥 Aquecendo motores da IA... (Aguarde)";
 
-    // Aquecimento invisível para evitar travamento inicial
     try {
         tf.tidy(() => {
             const dummy = tf.zeros([1, 640, 640, 3]);
             modelYOLO.predict(dummy);
         });
-    } catch(e) { console.warn("Warmup error (esperado as vezes)", e); }
+    } catch(e) { console.warn("Warmup error", e); }
     
     document.getElementById('ia-loading').style.backgroundColor = "#d4edda";
     document.getElementById('ia-loading').style.color = "#155724";
@@ -210,7 +207,7 @@ function irParaPasso2() {
   document.getElementById('step1').classList.add('oculto');
   document.getElementById('step2').classList.remove('oculto');
   obterLocalizacao();
-  refazerFotos(); // Já abre a câmera no passo 2
+  refazerFotos(); 
 }
 
 function obterLocalizacao() {
@@ -269,6 +266,9 @@ function aplicarLetterbox(canvasOrigem, tamanho = 640) {
   return { canvas: canvasDestino, escala, padX, padY };
 }
 
+/* ==========================================================
+   FUNÇÃO CAPTURAR FOTO (VERSÃO MODO DETETIVE INTEGRADA)
+   ========================================================== */
 async function capturarFoto() {
   const btnTirarFoto = document.getElementById('btn-tirar-foto');
   btnTirarFoto.disabled = true; 
@@ -280,30 +280,19 @@ async function capturarFoto() {
   const ctx = canvas.getContext('2d');
   
   ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-  timestampAtual = new Date().toLocaleString("pt-BR");
   
-  // Marca d'água GPS
-  ctx.fillStyle = "rgba(0, 0, 0, 0.6)"; 
-  ctx.fillRect(0, canvas.height - 90, canvas.width, 90);
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "14px sans-serif";
-  ctx.fillText(`Data/Hora: ${timestampAtual}`, 10, canvas.height - 65);
-  ctx.fillText(`Endereço: ${endFinal}`, 10, canvas.height - 40);
-  ctx.fillText(`GPS: Lat: ${latFinal} | Lng: ${lngFinal}`, 10, canvas.height - 15);
-
   const canvasPreview = document.createElement('canvas');
   canvasPreview.width = canvas.width;
   canvasPreview.height = canvas.height;
   const ctxPrev = canvasPreview.getContext('2d');
   ctxPrev.drawImage(canvas, 0, 0); 
 
-  document.getElementById('status-info').innerText = "🤖 Analisando imagem... (Aguarde um instante)";
+  document.getElementById('status-info').innerText = "🤖 Lendo matriz da IA...";
   document.getElementById('status-info').style.color = "#1E1D1A";
 
   setTimeout(() => {
-    
     let maiorScoreDaFoto = 0;
-    let itensAchadosNaFoto = 0;
+    let debugInfo = "";
 
     if (modelYOLO) {
       try {
@@ -329,6 +318,9 @@ async function capturarFoto() {
             transposto = true; 
           }
 
+          // GUARDA A ESTRUTURA DO TENSOR E DO ATRIBUTO
+          debugInfo = `Tensor: [${shape.join(', ')}] | Atrib: ${numAtributos}`;
+
           let boxesEncontrados = [];
 
           for (let i = 0; i < numCaixas; i++) {
@@ -346,7 +338,6 @@ async function capturarFoto() {
               }
             }
 
-            // Pega o maior score absoluto que a IA gerou nesta foto (mesmo se for baixo)
             if (melhorScoreClass > maiorScoreDaFoto) {
                 maiorScoreDaFoto = melhorScoreClass;
             }
@@ -366,102 +357,31 @@ async function capturarFoto() {
           return boxesEncontrados;
         });
 
-        deteccoes.forEach(det => {
-          const nomeClasse = CLASSES[det.classId];
-          
-          if (nomeClasse !== "outro_display") {
-              if (itensEncontrados[nomeClasse] !== undefined) {
-                  itensEncontrados[nomeClasse] = true;
-              }
-              itensAchadosNaFoto++;
-          }
-
-          const origX = (det.cx - padX) / escala; const origY = (det.cy - padY) / escala;
-          const origW = det.bw / escala; const origH = det.bh / escala;
-          const xmin = origX - origW / 2, ymin = origY - origH / 2;
-          const cor = CORES[nomeClasse] || "#000";
-
-          ctxPrev.strokeStyle = cor;
-          ctxPrev.lineWidth = Math.max(3, canvas.width * 0.006);
-          ctxPrev.strokeRect(xmin, ymin, origW, origH);
-          
-          const label = `${nomeClasse}: ${Math.round(det.score * 100)}%`;
-          ctxPrev.font = `${Math.max(18, canvas.width * 0.03)}px sans-serif`;
-          const larguraTexto = ctxPrev.measureText(label).width;
-          ctxPrev.fillStyle = cor;
-          ctxPrev.fillRect(xmin, Math.max(0, ymin - 30), larguraTexto + 12, 30);
-          ctxPrev.fillStyle = "#fff"; 
-          ctxPrev.fillText(label, xmin + 6, Math.max(20, ymin - 8));
-        });
-
       } catch(err) {
-        console.error("A IA falhou em analisar a imagem", err);
+        debugInfo = "ERRO TENSOR: " + err.message;
       }
     }
 
     arrayFotosCanvas.push(canvasPreview);
-    const imgMiniatura = document.createElement('img');
-    imgMiniatura.src = canvasPreview.toDataURL('image/jpeg', 0.5);
-    imgMiniatura.style.width = "30%";
-    imgMiniatura.style.objectFit = "cover";
-    imgMiniatura.style.borderRadius = "6px";
-    imgMiniatura.style.border = "2px solid #DDDBD4";
-    document.getElementById('galeria-fotos').appendChild(imgMiniatura);
-
-    const numFotos = arrayFotosCanvas.length;
+    
+    // Mostra o resultado do Debug na tela em azul
+    document.getElementById('status-info').innerHTML = `
+        <div style="color:#004085; background-color:#cce5ff; padding: 12px; border-radius: 6px; font-size:14px; text-align: left; line-height: 1.4; border: 1px solid #b8daff;">
+          <strong>🔍 MODO DETETIVE ATIVO:</strong><br>
+          • <strong>Resultado:</strong> ${debugInfo}<br>
+          • <strong>Maior confiança vista na foto:</strong> ${Math.round(maiorScoreDaFoto * 100)}%
+        </div>
+        <br>
+        Tire mais uma foto (qualquer coisa) para verificar os números na tela.
+    `;
+    
     btnTirarFoto.disabled = false; 
-    
-    // GERA O TEXTO DE FEEDBACK DA IA
-    let textoFeedback = "";
-    let corFeedback = "";
-    if (itensAchadosNaFoto > 0) {
-        textoFeedback = `✨ IA: ${itensAchadosNaFoto} item(ns) detectado(s)! (maior score: ${Math.round(maiorScoreDaFoto * 100)}%)`;
-        corFeedback = "#155724";
-    } else {
-        textoFeedback = `🔍 IA: Nenhum item detectado nesta imagem. (maior score: ${Math.round(maiorScoreDaFoto * 100)}%)`;
-        corFeedback = "#721c24";
-    }
-    
-    if (numFotos === 1) {
-      btnTirarFoto.innerText = "📷 Capturar Foto (2/3) - LATERAL CÃO";
-      document.getElementById('status-info').innerHTML = `<span style="color:${corFeedback}">${textoFeedback}</span><br><br>Vá para a lateral CÃO e tire a próxima foto.`;
-      document.getElementById('status-info').style.color = "#1E1D1A";
-    } else if (numFotos === 2) {
-      btnTirarFoto.innerText = "📷 Capturar Foto (3/3) - LATERAL GATO";
-      document.getElementById('status-info').innerHTML = `<span style="color:${corFeedback}">${textoFeedback}</span><br><br>Vá para a lateral GATO e tire a última foto.`;
-      document.getElementById('status-info').style.color = "#1E1D1A";
-    } else if (numFotos === 3) {
-      document.getElementById('camera-box').style.display = 'none';
-      btnTirarFoto.classList.add('oculto');
-      document.getElementById('btn-refazer').classList.remove('oculto');
-      pararCamera();
 
-      const masterCanvas = document.createElement('canvas');
-      masterCanvas.width = arrayFotosCanvas[0].width;
-      masterCanvas.height = arrayFotosCanvas[0].height * 3; 
-      const ctxMaster = masterCanvas.getContext('2d');
-      
-      for(let i = 0; i < 3; i++) {
-          ctxMaster.drawImage(arrayFotosCanvas[i], 0, i * arrayFotosCanvas[i].height);
-      }
-      
-      fotoBase64 = masterCanvas.toDataURL('image/jpeg', 0.7);
-      document.getElementById('btn-enviar').disabled = false;
-      document.getElementById('status-info').innerHTML = `<span style="color:${corFeedback}">${textoFeedback}</span><br><br>✅ Avaliação concluída! Revise e envie.`;
-
-      document.getElementById('resultado-analise').classList.remove('oculto');
-      document.getElementById('res-frente').innerText = itensEncontrados.tudao_frente ? "SIM ✅" : "Não";
-      document.getElementById('res-cao').innerText = itensEncontrados.tudao_cao ? "SIM ✅" : "Não";
-      document.getElementById('res-gato').innerText = itensEncontrados.tudao_gato ? "SIM ✅" : "Não";
-      document.getElementById('res-dreamies').innerText = itensEncontrados.dreamies ? "SIM ✅" : "Não";
-      document.getElementById('res-biscrok').innerText = itensEncontrados.biscrok ? "SIM ✅" : "Não";
-    }
   }, 100); 
 }
 
 function refazerFotos() {
   arrayFotosCanvas = [];
-  // Reseta as flags
   itensEncontrados = { tudao_frente: false, tudao_cao: false, tudao_gato: false, dreamies: false, biscrok: false };
   fotoBase64 = "";
   
@@ -487,7 +407,6 @@ function enviarDados() {
   const cnpjLoja = lojaCompleta.split("|")[0];
   const nomeLoja = lojaCompleta.split("|")[1];
 
-  // PAYLOAD ATUALIZADO (enviando o status de cada item encontrado)
   const payload = {
     supervisor: document.getElementById('sel-sup').value,
     promotor: document.getElementById('sel-prom').value,

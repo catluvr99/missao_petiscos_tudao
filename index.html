@@ -299,7 +299,7 @@ async function capturarFoto() {
         const { canvas: canvasLB, escala, padX, padY } = aplicarLetterbox(canvas, 640);
         
         const deteccoes = tf.tidy(() => {
-          const tensor = tf.browser.fromPixels(canvasLB).toFloat().div(tf.scalar(255.0)).expandDims(0);
+          const tensor = tf.browser.fromPixels(canvasLB).toFloat().div(tf.scalar(255.0)).expandDims(0).transpose([0, 3, 1, 2]);
           let saida = modelYOLO.predict(tensor);
           
           if (Array.isArray(saida)) saida = saida[0];

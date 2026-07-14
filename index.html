@@ -300,9 +300,11 @@ async function capturarFoto() {
   document.getElementById('status-info').innerText = "🤖 Analisando imagem... (Aguarde um instante)";
   document.getElementById('status-info').style.color = "#1E1D1A";
 
-  // O setTimeout libera a UI antes de travar com processamento pesado
   setTimeout(() => {
-      
+    
+    let maiorScoreDaFoto = 0;
+    let itensAchadosNaFoto = 0;
+
     if (modelYOLO) {
       try {
         const { canvas: canvasLB, escala, padX, padY } = aplicarLetterbox(canvas, 640);
@@ -314,7 +316,7 @@ async function capturarFoto() {
           if (Array.isArray(saida)) saida = saida[0];
           else if (saida && !saida.shape) saida = Object.values(saida)[0];
 
-          const shape = saida.shape; // [1, 10, caixas] ou [1, caixas, 10]
+          const shape = saida.shape; 
           const dados = saida.dataSync();
           
           let numAtributos = shape[1]; 
@@ -329,12 +331,10 @@ async function capturarFoto() {
 
           let boxesEncontrados = [];
 
-          // Percorre as caixas para achar a classe com maior confiança em cada uma
           for (let i = 0; i < numCaixas; i++) {
             let melhorScoreClass = 0;
             let idMelhorClasse = -1;
 
-            // Percorre as 6 classes
             for (let c = 0; c < NUM_CLASSES; c++) {
               let score = !transposto 
                 ? dados[(4 + c) * numCaixas + i] 
@@ -346,7 +346,11 @@ async function capturarFoto() {
               }
             }
 
-            // Confiança maior que 50%
+            // Pega o maior score absoluto que a IA gerou nesta foto (mesmo se for baixo)
+            if (melhorScoreClass > maiorScoreDaFoto) {
+                maiorScoreDaFoto = melhorScoreClass;
+            }
+
             if (melhorScoreClass > 0.50) {
                 let cx, cy, bw, bh;
                 if (!transposto) {
@@ -360,18 +364,18 @@ async function capturarFoto() {
             }
           }
           return boxesEncontrados;
-        }); // Fim do tf.tidy (libera memória da GPU)
+        });
 
-        // Processar e desenhar as detecções na foto
         deteccoes.forEach(det => {
           const nomeClasse = CLASSES[det.classId];
           
-          // Registra que achou na auditoria global (se não for 'outro_display')
-          if (nomeClasse !== "outro_display" && itensEncontrados[nomeClasse] !== undefined) {
-              itensEncontrados[nomeClasse] = true;
+          if (nomeClasse !== "outro_display") {
+              if (itensEncontrados[nomeClasse] !== undefined) {
+                  itensEncontrados[nomeClasse] = true;
+              }
+              itensAchadosNaFoto++;
           }
 
-          // Desenhar a caixa
           const origX = (det.cx - padX) / escala; const origY = (det.cy - padY) / escala;
           const origW = det.bw / escala; const origH = det.bh / escala;
           const xmin = origX - origW / 2, ymin = origY - origH / 2;
@@ -386,16 +390,15 @@ async function capturarFoto() {
           const larguraTexto = ctxPrev.measureText(label).width;
           ctxPrev.fillStyle = cor;
           ctxPrev.fillRect(xmin, Math.max(0, ymin - 30), larguraTexto + 12, 30);
-          ctxPrev.fillStyle = "#fff"; // texto branco sobre caixa colorida
+          ctxPrev.fillStyle = "#fff"; 
           ctxPrev.fillText(label, xmin + 6, Math.max(20, ymin - 8));
         });
 
       } catch(err) {
-        console.error("A IA falhou em analisar a imagem, formato do tensor incompatível?", err);
+        console.error("A IA falhou em analisar a imagem", err);
       }
     }
 
-    // Adiciona a foto na galeria
     arrayFotosCanvas.push(canvasPreview);
     const imgMiniatura = document.createElement('img');
     imgMiniatura.src = canvasPreview.toDataURL('image/jpeg', 0.5);
@@ -405,23 +408,34 @@ async function capturarFoto() {
     imgMiniatura.style.border = "2px solid #DDDBD4";
     document.getElementById('galeria-fotos').appendChild(imgMiniatura);
 
-    // Gestão das Etapas das Fotos
     const numFotos = arrayFotosCanvas.length;
     btnTirarFoto.disabled = false; 
     
+    // GERA O TEXTO DE FEEDBACK DA IA
+    let textoFeedback = "";
+    let corFeedback = "";
+    if (itensAchadosNaFoto > 0) {
+        textoFeedback = `✨ IA: ${itensAchadosNaFoto} item(ns) detectado(s)! (maior score: ${Math.round(maiorScoreDaFoto * 100)}%)`;
+        corFeedback = "#155724";
+    } else {
+        textoFeedback = `🔍 IA: Nenhum item detectado nesta imagem. (maior score: ${Math.round(maiorScoreDaFoto * 100)}%)`;
+        corFeedback = "#721c24";
+    }
+    
     if (numFotos === 1) {
       btnTirarFoto.innerText = "📷 Capturar Foto (2/3) - LATERAL CÃO";
-      document.getElementById('status-info').innerText = "Vá para a lateral CÃO e tire a próxima foto.";
+      document.getElementById('status-info').innerHTML = `<span style="color:${corFeedback}">${textoFeedback}</span><br><br>Vá para a lateral CÃO e tire a próxima foto.`;
+      document.getElementById('status-info').style.color = "#1E1D1A";
     } else if (numFotos === 2) {
       btnTirarFoto.innerText = "📷 Capturar Foto (3/3) - LATERAL GATO";
-      document.getElementById('status-info').innerText = "Vá para a lateral GATO e tire a última foto.";
+      document.getElementById('status-info').innerHTML = `<span style="color:${corFeedback}">${textoFeedback}</span><br><br>Vá para a lateral GATO e tire a última foto.`;
+      document.getElementById('status-info').style.color = "#1E1D1A";
     } else if (numFotos === 3) {
       document.getElementById('camera-box').style.display = 'none';
       btnTirarFoto.classList.add('oculto');
       document.getElementById('btn-refazer').classList.remove('oculto');
       pararCamera();
 
-      // Monta a colagem (tripla)
       const masterCanvas = document.createElement('canvas');
       masterCanvas.width = arrayFotosCanvas[0].width;
       masterCanvas.height = arrayFotosCanvas[0].height * 3; 
@@ -433,10 +447,8 @@ async function capturarFoto() {
       
       fotoBase64 = masterCanvas.toDataURL('image/jpeg', 0.7);
       document.getElementById('btn-enviar').disabled = false;
-      document.getElementById('status-info').innerText = "✅ Avaliação concluída! Revise e envie.";
-      document.getElementById('status-info').style.color = "#155724";
+      document.getElementById('status-info').innerHTML = `<span style="color:${corFeedback}">${textoFeedback}</span><br><br>✅ Avaliação concluída! Revise e envie.`;
 
-      // Mostra o resultado da IA na tela
       document.getElementById('resultado-analise').classList.remove('oculto');
       document.getElementById('res-frente').innerText = itensEncontrados.tudao_frente ? "SIM ✅" : "Não";
       document.getElementById('res-cao').innerText = itensEncontrados.tudao_cao ? "SIM ✅" : "Não";
